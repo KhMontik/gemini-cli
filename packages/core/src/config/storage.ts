@@ -58,6 +58,10 @@ export class Storage {
     return path.join(Storage.getGlobalGeminiDir(), 'memory.md');
   }
 
+  static getStructuredMemoryPath(): string {
+    return path.join(Storage.getGlobalGeminiDir(), 'memories.json');
+  }
+
   static getUserPoliciesDir(): string {
     return path.join(Storage.getGlobalGeminiDir(), 'policies');
   }

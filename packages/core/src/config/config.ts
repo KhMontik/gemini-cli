@@ -31,6 +31,8 @@ import { WriteFileTool } from '../tools/write-file.js';
 import { WebFetchTool } from '../tools/web-fetch.js';
 import { MemoryTool, setGeminiMdFilename } from '../tools/memoryTool.js';
 import { WebSearchTool } from '../tools/web-search.js';
+import { RegexTestTool } from '../tools/regex-test.js';
+import { RecallMemoryTool } from '../tools/recall-memory.js';
 import { GeminiClient } from '../core/client.js';
 import { BaseLlmClient } from '../core/baseLlmClient.js';
 import type { HookDefinition, HookEventName } from '../hooks/types.js';
@@ -1747,7 +1749,9 @@ export class Config {
     registerCoreTool(WebFetchTool, this);
     registerCoreTool(ShellTool, this);
     registerCoreTool(MemoryTool);
+    registerCoreTool(RecallMemoryTool);
     registerCoreTool(WebSearchTool, this);
+    registerCoreTool(RegexTestTool);
     if (this.getUseWriteTodos()) {
       registerCoreTool(WriteTodosTool);
     }

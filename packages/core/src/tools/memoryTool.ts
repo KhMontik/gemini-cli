@@ -25,6 +25,18 @@ import type {
 import { ToolErrorType } from './tool-error.js';
 import { MEMORY_TOOL_NAME } from './tool-names.js';
 import type { MessageBus } from '../confirmation-bus/message-bus.js';
+import { MemoryStore, type MemoryCategory } from '../services/memoryStore.js';
+
+/**
+ * Valid memory categories for organization.
+ */
+export const MEMORY_CATEGORIES: MemoryCategory[] = [
+  'user_preferences',
+  'project_facts',
+  'workflows',
+  'technical_notes',
+  'general',
+];
 
 const memoryToolSchemaData: FunctionDeclaration = {
   name: MEMORY_TOOL_NAME,
@@ -37,6 +49,18 @@ const memoryToolSchemaData: FunctionDeclaration = {
         type: 'string',
         description:
           'The specific fact or piece of information to remember. Should be a clear, self-contained statement.',
+      },
+      category: {
+        type: 'string',
+        enum: [
+          'user_preferences',
+          'project_facts',
+          'workflows',
+          'technical_notes',
+          'general',
+        ],
+        description:
+          'Optional category to organize the memory. Defaults to "general". Use "user_preferences" for personal preferences, "project_facts" for project-specific information, "workflows" for processes and procedures, "technical_notes" for technical details.',
       },
     },
     required: ['fact'],
@@ -59,7 +83,13 @@ Do NOT use this tool:
 
 ## Parameters
 
-- \`fact\` (string, required): The specific fact or piece of information to remember. This should be a clear, self-contained statement. For example, if the user says "My favorite color is blue", the fact would be "My favorite color is blue".`;
+- \`fact\` (string, required): The specific fact or piece of information to remember. This should be a clear, self-contained statement. For example, if the user says "My favorite color is blue", the fact would be "My favorite color is blue".
+- \`category\` (string, optional): Category to organize the memory. One of:
+  - "user_preferences": Personal preferences and settings
+  - "project_facts": Project-specific information
+  - "workflows": Processes, procedures, and workflows
+  - "technical_notes": Technical details and notes
+  - "general": General facts (default)`;
 
 export const DEFAULT_CONTEXT_FILENAME = 'GEMINI.md';
 export const MEMORY_SECTION_HEADER = '## Gemini Added Memories';
@@ -94,6 +124,7 @@ export function getAllGeminiMdFilenames(): string[] {
 
 interface SaveMemoryParams {
   fact: string;
+  category?: MemoryCategory;
   modified_by_user?: boolean;
   modified_content?: string;
 }
@@ -233,7 +264,12 @@ class MemoryToolInvocation extends BaseToolInvocation<
   }
 
   async execute(_signal: AbortSignal): Promise<ToolResult> {
-    const { fact, modified_by_user, modified_content } = this.params;
+    const {
+      fact,
+      category = 'general',
+      modified_by_user,
+      modified_content,
+    } = this.params;
 
     try {
       if (modified_by_user && modified_content !== undefined) {
@@ -255,7 +291,7 @@ class MemoryToolInvocation extends BaseToolInvocation<
           returnDisplay: successMessage,
         };
       } else {
-        // Use the normal memory entry logic
+        // Save to GEMINI.md (backward compatibility)
         await MemoryTool.performAddMemoryEntry(
           fact,
           getGlobalMemoryFilePath(),
@@ -265,11 +301,34 @@ class MemoryToolInvocation extends BaseToolInvocation<
             mkdir: fs.mkdir,
           },
         );
-        const successMessage = `Okay, I've remembered that: "${fact}"`;
+
+        // Also save to structured memory store
+        try {
+          const memoryStore = MemoryStore.getInstance();
+          await memoryStore.addMemory(fact, category);
+        } catch (error) {
+          const errorMessage =
+            error instanceof Error ? error.message : String(error);
+          return {
+            llmContent: JSON.stringify({
+              success: false,
+              error: `Failed to save memory. Detail: ${errorMessage}`,
+            }),
+            returnDisplay: `Error saving memory: ${errorMessage}`,
+            error: {
+              message: errorMessage,
+              type: ToolErrorType.MEMORY_TOOL_EXECUTION_ERROR,
+            },
+          };
+        }
+
+        const categoryDisplay = category !== 'general' ? ` [${category}]` : '';
+        const successMessage = `Okay, I've remembered that${categoryDisplay}: "${fact}"`;
         return {
           llmContent: JSON.stringify({
             success: true,
             message: successMessage,
+            category,
           }),
           returnDisplay: successMessage,
         };
@@ -316,6 +375,10 @@ export class MemoryTool
   ): string | null {
     if (params.fact.trim() === '') {
       return 'Parameter "fact" must be a non-empty string.';
+    }
+
+    if (params.category && !MEMORY_CATEGORIES.includes(params.category)) {
+      return `Invalid category "${params.category}". Must be one of: ${MEMORY_CATEGORIES.join(', ')}.`;
     }
 
     return null;
